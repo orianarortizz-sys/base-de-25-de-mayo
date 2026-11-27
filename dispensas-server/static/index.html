@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispensas pendientes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: mostrador de farmacia, rápido y claro, sin adornos
+   IDEA: el tablero de listas pegado en la pared, pero con buscador
+   PICTURE: la herramienta misma: cargar arriba, buscar y entregar debajo
+   COLOUR and TYPE: blanco, tinta casi negra, azul droguería, rojo sello "acto de dispensa"; Archivo
+   LAYOUT: una columna; barra de carga, buscador grande, lista de tarjetas */
+:root{color-scheme:light dark;--bg:light-dark(#f5f6f8,#111317);--card:light-dark(#fff,#1a1d23);--ink:light-dark(#15171c,#eceef2);--mute:light-dark(#5d6370,#9aa1ad);--line:light-dark(#dde1e7,#2b3038);--blue:light-dark(#1f5fbf,#6ea4ff);--blueBg:light-dark(#e6effc,#1b2a44);--red:light-dark(#c8302a,#ff7a72);--redBg:light-dark(#fdecea,#3a1d1b);--ok:light-dark(#1d7a4a,#5fd39a);--okBg:light-dark(#e5f5ec,#16301f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1000px;margin:0 auto;padding:clamp(16px,3vw,32px) max(4vw,14px) 60px}
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01em}
+.count{font-size:15px;color:var(--mute)}.count b{color:var(--red);font-size:22px}
+.load{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+button,.btn{font:inherit;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:44px;padding:0 16px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button:focus-visible,input:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.ghost{background:transparent}
+.small{min-height:36px;padding:0 12px;font-size:14px}
+button:disabled{opacity:.5;cursor:default}
+.btn input{position:absolute;width:1px;height:1px;opacity:0}
+.hint{font-size:14px;color:var(--mute);margin:0}
+.status{font-size:15px;padding:10px 12px;border-radius:10px;background:var(--blueBg)}
+.status.err{background:var(--redBg);color:var(--red)}
+.review{display:grid;gap:10px}
+.rv{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;grid-template-columns:auto minmax(0,1fr);background:var(--bg)}
+.rv.dup{border-color:var(--red)}
+.rv .f{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+label{font-size:13px;color:var(--mute);display:grid;gap:2px}
+input[type=text],input[type=search],input[type=date],input[type=number],select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:6px 10px;width:100%}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue);margin-top:4px}
+.duptag{color:var(--red);font-size:13px;font-weight:600}
+.find{margin:22px 0 12px;display:grid;gap:10px}
+.find input[type=search]{font-size:20px;min-height:56px;border-radius:12px;padding:0 16px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.filters select{width:auto;min-height:40px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.list{display:grid;gap:8px}
+.it{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center}
+.it.done{opacity:.6}
+.name{font-size:19px;font-weight:700;line-height:1.2}
+.meta{font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 12px}
+.loc{display:inline-block;font-size:14px;font-weight:600;background:var(--blueBg);color:var(--blue);border-radius:6px;padding:2px 8px;margin-top:4px}
+.loc.cold{background:var(--redBg);color:var(--red)}
+.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.deliver{background:var(--ok);border-color:var(--ok);color:#fff}
+.donetag{font-size:13px;color:var(--ok);font-weight:600}
+.empty{padding:28px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:12px}
+details{margin-top:28px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+summary{font-weight:600;cursor:pointer;min-height:32px}
+textarea{min-height:200px;resize:vertical}
+.edit{grid-column:1/-1;display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));padding-top:8px;border-top:1px solid var(--line)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;display:flex;gap:12px;align-items:center;font-size:15px;z-index:5;max-width:92vw}
+.toast button{min-height:34px;background:transparent;color:inherit;border-color:currentColor}
+@media(max-width:600px){.it{grid-template-columns:1fr}.acts{justify-content:flex-start}.rv{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:no-preference){.it{transition:opacity .2s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Dispensas</h1>
+    <div class="count" id="count">Cargando…</div>
+  </header>
+
+  <section class="load" aria-label="Cargar dispensas">
+    <div class="btns">
+      <label class="btn primary">Sacar foto al remito<input id="cam" type="file" accept="image/*" capture="environment"></label>
+      <label class="btn">Subir archivos (fotos, PDF, Excel)<input id="files" type="file" multiple accept="image/*,application/pdf,.pdf,.csv,.txt,.xls,.xlsx"></label>
+    </div>
+    <p class="hint">Sirve el remito o el Anexo de cualquier droguería, el PDF que manda Monumento por mail, o el listado exportado o una captura de la página de Helios.</p>
+    <div id="status" class="status" hidden></div>
+    <div id="review" class="review"></div>
+    <div class="btns" id="reviewBtns" hidden>
+      <button class="primary" id="saveAll">Guardar seleccionados</button>
+      <button class="ghost" id="cancelRv">Descartar</button>
+    </div>
+  </section>
+
+  <section class="find" aria-label="Buscar">
+    <input type="search" id="q" placeholder="Buscar paciente, DNI, producto…" autocomplete="off">
+    <div class="filters">
+      <div class="seg" role="group" aria-label="Estado">
+        <button data-st="pendiente" aria-pressed="true">Pendientes</button>
+        <button data-st="entregado" aria-pressed="false">Entregados</button>
+        <button data-st="todos" aria-pressed="false">Todos</button>
+      </div>
+      <select id="fLoc" aria-label="Ubicación"><option value="">Todas las ubicaciones</option></select>
+      <select id="fDrog" aria-label="Droguería"><option value="">Todas las droguerías</option></select>
+      <button class="small" id="export">Descargar Excel</button><a class="btn small ghost" href="/logout" style="text-decoration:none">Salir</a>
+    </div>
+  </section>
+
+  <div id="list" class="list"></div>
+
+  <details>
+    <summary>Ubicaciones y droguerías</summary>
+    <p class="hint">Una por línea. Formato de droguerías: <b>Nombre = ubicación estantería | ubicación heladera</b>.</p>
+    <div class="edit" style="border:0">
+      <label>Ubicaciones<textarea id="cfgLoc"></textarea></label>
+      <label>Droguerías<textarea id="cfgDrog"></textarea></label>
+    </div>
+    <button class="small" id="cfgSave">Guardar configuración</button>
+  </details>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+const today=()=>new Date().toISOString().slice(0,10);
+const DEF_LOC=['Droguería (varias) Estantería','Droguería (varias) Heladera','ABC Estantería','ABC Heladera','Peggia Estantería Cajón 1','Peggia Estantería Cajón 2','Peggia Estantería Cajón 3','Peggia Heladera','Retrovirales'];
+const DEF_DROG={'Monumento':['Droguería (varias) Estantería','Droguería (varias) Heladera'],'Helios':['Droguería (varias) Estantería','Droguería (varias) Heladera'],'ABC':['ABC Estantería','ABC Heladera'],'Peggia':['Peggia Estantería Cajón 1','Peggia Heladera']};
+let cfg={loc:DEF_LOC.slice(),drog:{...DEF_DROG}};
+let db=false,items=[],state='pendiente',pending=[],openEdit=null;
+
+function setStatus(t,err){const s=$('#status');s.hidden=!t;s.textContent=t||'';s.classList.toggle('err',!!err)}
+let tt;function toast(msg,undo){const t=$('#toast');t.innerHTML='';const sp=document.createElement('span');sp.textContent=msg;t.append(sp);if(undo){const b=document.createElement('button');b.textContent='Deshacer';b.onclick=()=>{t.hidden=true;undo()};t.append(b)}t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,6000)}
+
+async function api(path,opt={}){const r=await fetch(path,{credentials:'same-origin',...opt,headers:opt.body&&!(opt.body instanceof FormData)?{'Content-Type':'application/json'}:{}});if(r.status===401){location.href='/login';throw new Error('login')}const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'error'),{msg:j.error});return j}
+const J=o=>JSON.stringify(o);
+async function refresh(){try{items=await api('/api/items');db=true;fillSelects();render()}catch(e){if(!db)$('#list').innerHTML='<div class="empty">No se pudo conectar con el servidor.</div>'}}
+function fillSelects(){
+  const locs=[...new Set([...cfg.loc,...items.map(i=>i.ubicacion).filter(Boolean)])];
+  const drs=[...new Set([...Object.keys(cfg.drog),...items.map(i=>i.drogueria).filter(Boolean)])];
+  const keep=(sel,arr,lbl)=>{const v=sel.value;sel.innerHTML=`<option value="">${lbl}</option>`+arr.map(x=>`<option>${esc(x)}</option>`).join('');sel.value=arr.includes(v)?v:''};
+  keep($('#fLoc'),locs,'Todas las ubicaciones');keep($('#fDrog'),drs,'Todas las droguerías');
+  $('#cfgLoc').value=cfg.loc.join('\n');
+  $('#cfgDrog').value=Object.entries(cfg.drog).map(([k,v])=>`${k} = ${v[0]||''} | ${v[1]||''}`).join('\n');
+}
+function guessLoc(drog,cold){
+  const k=Object.keys(cfg.drog).find(d=>norm(drog).includes(norm(d)));
+  const pair=k?cfg.drog[k]:[cfg.loc.find(l=>/varias.*estant/i.test(l))||cfg.loc[0],cfg.loc.find(l=>/varias.*helad/i.test(l))||cfg.loc[1]];
+  return (cold?pair[1]:pair[0])||cfg.loc[0]||'';
+}
+const locOpts=v=>{const arr=cfg.loc.includes(v)||!v?cfg.loc:[v,...cfg.loc];return arr.map(l=>`<option${l===v?' selected':''}>${esc(l)}</option>`).join('')};
+const isCold=l=>/helad/i.test(l||'');
+
+function render(){
+  const q=norm($('#q').value),fl=$('#fLoc').value,fd=$('#fDrog').value;
+  const pend=items.filter(i=>i.estado!=='entregado').length;
+  $('#count').innerHTML=db?`<b>${pend}</b> por entregar`:'';
+  let rows=items.filter(i=>(state==='todos'||(state==='entregado'?i.estado==='entregado':i.estado!=='entregado'))&&(!fl||i.ubicacion===fl)&&(!fd||i.drogueria===fd));
+  if(q){const ws=q.split(' ');rows=rows.filter(i=>{const h=norm([i.paciente,i.dni,i.beneficiario,i.producto,i.obraSocial,i.remito,i.drogueria,i.notas].join(' '));return ws.every(w=>h.includes(w))})}
+  rows.sort((a,b)=>state==='entregado'?String(b.entregadoEn||'').localeCompare(a.entregadoEn||''):norm(a.paciente).localeCompare(norm(b.paciente)));
+  const L=$('#list');
+  if(!db){L.innerHTML='<div class="empty">Cargando la lista…</div>';return}
+  if(!rows.length){L.innerHTML=`<div class="empty">${items.length?'No hay resultados con ese filtro.':'Todavía no hay dispensas cargadas. Sacale una foto al primer remito.'}</div>`;return}
+  L.innerHTML=rows.slice(0,300).map(i=>{const done=i.estado==='entregado';return `<article class="it${done?' done':''}" data-id="${esc(i.id)}">
+   <div><div class="name">${esc(i.paciente||'(sin nombre)')}</div>
+   <div class="meta">${i.producto?`<span>${esc(i.producto)}${i.cantidad?' ×'+esc(i.cantidad):''}</span>`:''}${i.obraSocial?`<span>${esc(i.obraSocial)}</span>`:''}${i.drogueria?`<span>${esc(i.drogueria)}</span>`:''}${i.fecha?`<span>Llegó ${esc(fmt(i.fecha))}</span>`:''}${i.dni?`<span>DNI ${esc(i.dni)}</span>`:''}${i.notas?`<span>${esc(i.notas)}</span>`:''}</div>
+   <span class="loc${isCold(i.ubicacion)?' cold':''}">${esc(i.ubicacion||'Sin ubicación')}</span>${done?` <span class="donetag">Entregado ${esc(fmt(i.entregadoEn))}</span>`:''}</div>
+   <div class="acts">${done?`<button class="small" data-a="undo">Volver a pendiente</button>`:`<button class="deliver" data-a="give">Entregar</button>`}<button class="small ghost" data-a="edit">Editar</button></div>
+   ${openEdit===i.id?editForm(i):''}</article>`}).join('');
+}
+function fmt(d){if(!d)return'';const s=String(d).slice(0,10).split('-');return s.length===3?`${s[2]}/${s[1]}`:d}
+function editForm(i){return `<div class="edit">
+  <label>Paciente<input type="text" data-k="paciente" value="${esc(i.paciente)}"></label>
+  <label>DNI<input type="text" data-k="dni" value="${esc(i.dni)}"></label>
+  <label>Producto<input type="text" data-k="producto" value="${esc(i.producto)}"></label>
+  <label>Cantidad<input type="number" data-k="cantidad" value="${esc(i.cantidad)}"></label>
+  <label>Obra social<input type="text" data-k="obraSocial" value="${esc(i.obraSocial)}"></label>
+  <label>Droguería<input type="text" data-k="drogueria" value="${esc(i.drogueria)}"></label>
+  <label>Ubicación<select data-k="ubicacion">${locOpts(i.ubicacion)}</select></label>
+  <label>Notas<input type="text" data-k="notas" value="${esc(i.notas)}"></label>
+  <div class="btns"><button class="small primary" data-a="saveEdit">Guardar</button><button class="small" data-a="del">Borrar</button></div></div>`}
+
+$('#list').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-a]');if(!b)return;
+  const card=b.closest('.it'),id=card.dataset.id,it=items.find(x=>x.id===id);if(!it)return;
+  const u='/api/items/'+encodeURIComponent(id),a=b.dataset.a;
+  const ref={update:d=>api(u,{method:'PATCH',body:J(d)}).then(refresh),delete:()=>api(u,{method:'DELETE'}).then(refresh),set:d=>api('/api/items',{method:'POST',body:J(d)}).then(refresh)};
+  try{
+    if(a==='give'){b.disabled=true;await ref.update({estado:'entregado',entregadoEn:new Date().toISOString()});toast(`Entregado: ${it.paciente}`,()=>ref.update({estado:'pendiente',entregadoEn:null}))}
+    else if(a==='undo'){await ref.update({estado:'pendiente',entregadoEn:null})}
+    else if(a==='edit'){openEdit=openEdit===id?null:id;render()}
+    else if(a==='saveEdit'){const up={};card.querySelectorAll('.edit [data-k]').forEach(f=>up[f.dataset.k]=f.value.trim());openEdit=null;await ref.update(up)}
+    else if(a==='del'){const copy={...it};delete copy.id;openEdit=null;await ref.delete();toast(`Borrado: ${it.paciente}`,()=>ref.set(copy))}
+  }catch(err){toast('No se pudo guardar. Revisá que tengas permiso para editar la lista.')}
+});
+
+$('.seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;state=b.dataset.st;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+['#q','#fLoc','#fDrog'].forEach(s=>$(s).addEventListener(s==='#q'?'input':'change',render));
+
+/* ---------- lectura de archivos ---------- */
+async function handle(files){
+  files=[...files];if(!files.length)return;
+  const found=[];let n=0;
+  for(const f of files){
+    n++;setStatus(`Leyendo ${files.length>1?`archivo ${n} de ${files.length}`:'el documento'}… (puede tardar unos segundos)`);
+    try{const fd=new FormData();fd.append('file',f,f.name);const res=await api('/api/extract',{method:'POST',body:fd});if(Array.isArray(res.items))found.push(...res.items)}
+    catch(e){setStatus(e.msg||`No se pudo leer ${f.name}. Probá de nuevo.`,true)}
+  }
+  if(!found.length){if(!$('#status').classList.contains('err'))setStatus('No encontré pacientes en lo que subiste. Probá con una foto más derecha y con buena luz.',true);return}
+  const seen=new Set(items.map(i=>norm(i.paciente)+'|'+norm(i.remito)+'|'+norm(i.producto)));
+  pending=found.map(r=>{const o={paciente:String(r.paciente||'').trim(),dni:String(r.dni||''),beneficiario:String(r.beneficiario||''),obraSocial:String(r.obraSocial||''),drogueria:String(r.drogueria||''),producto:String(r.producto||''),cantidad:Number(r.cantidad)||1,remito:String(r.remito||''),fecha:/^\d{4}-\d\d-\d\d$/.test(r.fecha)?r.fecha:today(),notas:''};o.ubicacion=guessLoc(o.drogueria,!!r.heladera);o.dup=seen.has(norm(o.paciente)+'|'+norm(o.remito)+'|'+norm(o.producto));o.sel=!o.dup;return o});
+  setStatus(`Encontré ${pending.length} ${pending.length===1?'dispensa':'dispensas'}. Revisá los datos y elegí la ubicación.`);
+  renderReview();
+}
+function renderReview(){
+  $('#reviewBtns').hidden=!pending.length;
+  $('#review').innerHTML=pending.map((o,k)=>`<div class="rv${o.dup?' dup':''}" data-k="${k}">
+   <input type="checkbox" data-f="sel" ${o.sel?'checked':''} aria-label="Incluir">
+   <div class="f">
+    <label>Paciente<input type="text" data-f="paciente" value="${esc(o.paciente)}"></label>
+    <label>Producto<input type="text" data-f="producto" value="${esc(o.producto)}"></label>
+    <label>Cant.<input type="number" data-f="cantidad" value="${esc(o.cantidad)}"></label>
+    <label>Obra social<input type="text" data-f="obraSocial" value="${esc(o.obraSocial)}"></label>
+    <label>Droguería<input type="text" data-f="drogueria" value="${esc(o.drogueria)}"></label>
+    <label>Ubicación<select data-f="ubicacion">${locOpts(o.ubicacion)}</select></label>
+    <label>Notas<input type="text" data-f="notas" value="${esc(o.notas)}" placeholder="ej. X2, +H"></label>
+    ${o.dup?'<span class="duptag">Ya estaba cargado</span>':''}
+   </div></div>`).join('');
+}
+$('#review').addEventListener('input',e=>{const f=e.target.dataset.f,box=e.target.closest('.rv');if(!f||!box)return;const o=pending[+box.dataset.k];o[f]=f==='sel'?e.target.checked:e.target.value});
+$('#review').addEventListener('change',e=>{const f=e.target.dataset.f,box=e.target.closest('.rv');if(!f||!box)return;const o=pending[+box.dataset.k];o[f]=f==='sel'?e.target.checked:e.target.value});
+$('#cancelRv').onclick=()=>{pending=[];renderReview();setStatus('')};
+$('#saveAll').onclick=async()=>{
+  const sel=pending.filter(o=>o.sel&&o.paciente.trim());if(!sel.length){setStatus('No hay nada seleccionado.',true);return}
+  $('#saveAll').disabled=true;let ok=0;
+  const data=sel.map(o=>{const {sel:_,dup:__,...d}=o;d.cantidad=Number(d.cantidad)||1;d.estado='pendiente';d.creadoEn=new Date().toISOString();return d});
+  try{ok=(await api('/api/items',{method:'POST',body:J(data)})).ids.length;await refresh()}catch(e){}
+  $('#saveAll').disabled=false;pending=[];renderReview();
+  setStatus(ok?`Listo: ${ok} ${ok===1?'dispensa cargada':'dispensas cargadas'}.`:'No se pudo guardar. Revisá que tengas permiso para editar la lista.',!ok);
+};
+$('#cam').onchange=e=>{handle(e.target.files);e.target.value=''};
+$('#files').onchange=e=>{handle(e.target.files);e.target.value=''};
+
+/* ---------- export ---------- */
+$('#export').onclick=()=>{location.href='/api/export.csv'};
+
+/* ---------- config ---------- */
+$('#cfgSave').onclick=async()=>{
+  const loc=$('#cfgLoc').value.split('\n').map(s=>s.trim()).filter(Boolean);const drog={};
+  $('#cfgDrog').value.split('\n').forEach(l=>{const m=l.split('=');if(m.length<2)return;const [a,b]=m.slice(1).join('=').split('|').map(s=>s.trim());if(m[0].trim())drog[m[0].trim()]=[a||'',b||a||'']});
+  try{await api('/api/config',{method:'PUT',body:J({loc,drog})});cfg={loc,drog};fillSelects();render();toast('Configuración guardada')}catch(e){toast('No se pudo guardar la configuración.')}
+};
+
+/* ---------- arranque ---------- */
+render();
+(async()=>{
+  try{const d=await api('/api/config');if(Array.isArray(d.loc)&&d.loc.length)cfg.loc=d.loc;if(d.drog)cfg.drog=d.drog}catch(e){}
+  await refresh();
+  setInterval(()=>{if(!pending.length&&!openEdit&&document.visibilityState==='visible')refresh()},10000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh()});
+})();
+}
+</script>
+</body>
+</html>
