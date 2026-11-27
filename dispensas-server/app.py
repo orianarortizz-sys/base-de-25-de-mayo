@@ -10,6 +10,9 @@ import json
 import os
 import re
 import sqlite3
+import threading
+import time
+import urllib.request
 import uuid
 from datetime import datetime
 from functools import wraps
@@ -37,6 +40,9 @@ API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 MODEL = os.environ.get("MODEL", "claude-sonnet-5-5")
 PORT = int(os.environ.get("PORT", "8090"))
 DB_PATH = os.environ.get("DB_PATH", os.path.join(BASE, "dispensas.db"))
+# Portal web de pacientes (opcional): adonde se manda la lista para que la consulten por nombre
+PORTAL_SYNC_URL = os.environ.get("PORTAL_SYNC_URL", "")
+PORTAL_SYNC_TOKEN = os.environ.get("PORTAL_SYNC_TOKEN", "")
 
 app = Flask(__name__, static_folder=None)
 app.secret_key = os.environ.get("SECRET_KEY") or "cambiar-esta-clave"
@@ -53,7 +59,7 @@ DEF_CONFIG = {
              "Peggia": ["Peggia Estantería Cajón 1", "Peggia Heladera"]},
 }
 FIELDS = ["paciente", "dni", "beneficiario", "obraSocial", "drogueria", "producto", "cantidad", "remito",
-          "fecha", "ubicacion", "notas", "estado", "entregadoEn", "creadoEn"]
+          "fecha", "ubicacion", "notas", "estado", "entregadoEn", "creadoEn", "hc", "periodo", "comprobante"]
 
 
 # ---------------- base de datos ----------------
@@ -166,6 +172,7 @@ def add_items():
         db().execute("INSERT INTO items (id, data, updated) VALUES (?,?,?)", (iid, json.dumps(item, ensure_ascii=False), now()))
         ids.append(iid)
     db().commit()
+    pedir_sync()
     return jsonify(ids=ids)
 
 
@@ -179,6 +186,7 @@ def update_item(iid):
     item.update(clean(request.get_json(force=True)))
     db().execute("UPDATE items SET data=?, updated=? WHERE id=?", (json.dumps(item, ensure_ascii=False), now(), iid))
     db().commit()
+    pedir_sync()
     return jsonify(ok=True)
 
 
@@ -187,6 +195,7 @@ def update_item(iid):
 def delete_item(iid):
     db().execute("DELETE FROM items WHERE id=?", (iid,))
     db().commit()
+    pedir_sync()
     return jsonify(ok=True)
 
 
@@ -264,6 +273,40 @@ def sheet_text(name, raw):
     return "\n".join(parts)[:120000]
 
 
+# ---------------- Helios: listado PDF exportado de su web ----------------
+# Cada renglón: Fecha Recepción | HC | Paciente (código) | Periodo | Remito | Comprobante
+HELIOS_LINE = re.compile(
+    r"(\d{4}-\d{2}-\d{2})\s+\d{2}:\d{2}(?::\d{2})?\s+(\d+)\s+([MF][A-ZÑ]{4}\d{8})\s+(\d{6})\s+(\d+)\s+(\d+)")
+
+
+def pdf_text(raw):
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return ""
+    try:
+        r = PdfReader(io.BytesIO(raw))
+        return "\n".join((p.extract_text() or "") for p in r.pages[:30])
+    except Exception:
+        return ""
+
+
+def parse_helios(text):
+    t = re.sub(r"\s+", " ", text.upper())
+    if "COMPROBANTE" not in t or "RECEPCI" not in t:
+        return []
+    out, seen = [], set()
+    for fecha, hc, codigo, periodo, remito, comp in HELIOS_LINE.findall(t):
+        if comp in seen:
+            continue
+        seen.add(comp)
+        out.append({"paciente": codigo, "hc": hc, "periodo": f"{periodo[4:]}/{periodo[:4]}",
+                    "remito": remito, "comprobante": comp, "fecha": fecha, "drogueria": "Helios",
+                    "dni": "", "beneficiario": "", "obraSocial": "", "producto": "", "cantidad": 1,
+                    "heladera": False})
+    return out
+
+
 def parse_json(text):
     text = text.strip()
     m = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
@@ -279,12 +322,16 @@ def parse_json(text):
 @app.post("/api/extract")
 @login_required
 def extract():
-    if not API_KEY:
-        return jsonify(error="Falta la clave de la API de Anthropic en el archivo .env"), 500
     f = request.files.get("file")
     if not f:
         return jsonify(error="No llegó ningún archivo"), 400
     name, raw = (f.filename or "").lower(), f.read()
+    if name.endswith(".pdf") or f.mimetype == "application/pdf":
+        helios = parse_helios(pdf_text(raw))
+        if helios:  # listado de Helios: se lee directo, sin usar la API
+            return jsonify(items=helios, origen="helios")
+    if not API_KEY:
+        return jsonify(error="Falta la clave de la API de Anthropic en el archivo .env"), 500
     content = []
     try:
         if name.endswith(".pdf") or f.mimetype == "application/pdf":
@@ -313,10 +360,71 @@ def extract():
         return jsonify(error="No pude interpretar el documento. Probá con una foto más nítida."), 422
 
 
+
+# ---------------- portal web de pacientes ----------------
+# Manda al portal la lista de lo pendiente cada vez que cambia algo (y cada 5 minutos por las dudas).
+_sync_evento = threading.Event()
+_sync_estado = {"ultimo_ok": None, "error": None, "publicados": None}
+
+
+def pedir_sync():
+    _sync_evento.set()
+
+
+def enviar_al_portal():
+    c = sqlite3.connect(DB_PATH)
+    rows = c.execute("SELECT id, data FROM items").fetchall()
+    c.close()
+    items = []
+    for iid, data in rows:
+        d = json.loads(data)
+        if d.get("estado") == "entregado":
+            continue
+        llego = str(d.get("creadoEn") or d.get("fecha") or "")[:10]
+        items.append({"id": iid, "paciente": d.get("paciente", ""), "producto": d.get("producto", ""),
+                      "cantidad": d.get("cantidad"), "fecha": llego, "estado": d.get("estado", "")})
+    req = urllib.request.Request(
+        PORTAL_SYNC_URL, data=json.dumps({"items": items}).encode(), method="POST",
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + PORTAL_SYNC_TOKEN,
+                 "User-Agent": "dispensas-farmacia/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def _sync_loop():
+    while True:
+        _sync_evento.wait(timeout=300)
+        time.sleep(3)  # junta varios cambios seguidos en un solo envío
+        _sync_evento.clear()
+        try:
+            r = enviar_al_portal()
+            _sync_estado.update(ultimo_ok=now(), error=None, publicados=r.get("publicados"))
+        except Exception as e:  # sin internet, token mal, etc.: se reintenta en el próximo ciclo
+            _sync_estado["error"] = f"{now()} {e}"
+            print("Portal: no se pudo sincronizar:", e, flush=True)
+
+
+@app.get("/api/portal")
+@login_required
+def portal_estado():
+    return jsonify(activo=bool(PORTAL_SYNC_URL and PORTAL_SYNC_TOKEN), **_sync_estado)
+
+
+@app.post("/api/portal/sync")
+@login_required
+def portal_sync_ya():
+    pedir_sync()
+    return jsonify(ok=True)
+
+
 if __name__ == "__main__":
     init_db()
     if not PASSWORD:
         print("AVISO: no hay APP_PASSWORD en .env, la app queda abierta para toda la red.")
+    if PORTAL_SYNC_URL and PORTAL_SYNC_TOKEN:
+        threading.Thread(target=_sync_loop, daemon=True).start()
+        pedir_sync()
+        print(f"Portal: sincronizando con {PORTAL_SYNC_URL}")
     from waitress import serve
     print(f"Dispensas corriendo en http://0.0.0.0:{PORT}")
     serve(app, host="0.0.0.0", port=PORT, threads=8)
