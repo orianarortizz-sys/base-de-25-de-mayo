@@ -58,7 +58,7 @@ DEF_CONFIG = {
              "ABC": ["ABC Estantería", "ABC Heladera"],
              "Peggia": ["Peggia Estantería Cajón 1", "Peggia Heladera"]},
 }
-FIELDS = ["paciente", "dni", "beneficiario", "obraSocial", "drogueria", "producto", "cantidad", "remito",
+FIELDS = ["paciente", "dni", "beneficiario", "receta", "obraSocial", "drogueria", "producto", "cantidad", "remito",
           "fecha", "ubicacion", "notas", "estado", "entregadoEn", "creadoEn", "hc", "periodo", "comprobante"]
 
 
@@ -222,7 +222,8 @@ def put_config():
 @app.get("/api/export.csv")
 @login_required
 def export_csv():
-    cols = [("paciente", "Paciente"), ("dni", "DNI"), ("beneficiario", "Nro beneficiario"), ("obraSocial", "Obra social"),
+    cols = [("paciente", "Paciente"), ("dni", "DNI"), ("beneficiario", "Nro beneficiario"), ("receta", "Nro receta"),
+            ("obraSocial", "Obra social"),
             ("drogueria", "Droguería"), ("producto", "Producto"), ("cantidad", "Cant."), ("remito", "Remito"),
             ("fecha", "Llegó"), ("ubicacion", "Ubicación"), ("estado", "Estado"), ("entregadoEn", "Entregado"), ("notas", "Notas")]
     rows = [json.loads(r["data"]) for r in db().execute("SELECT data FROM items").fetchall()]
@@ -241,7 +242,7 @@ def export_csv():
 PROMPT = """Sos asistente de una farmacia argentina. Te paso documentos de dispensas de obras sociales que llegan por droguería (remitos, "Anexo 1", listados exportados de la web de una droguería, capturas de pantalla). Extraé UNA entrada por cada paciente/beneficiario y producto.
 Ignorá los datos de la farmacia receptora (ej. "FCIA 25 DE MAYO", "MARIA DEL CARMEN ROIG") y los de la droguería emisora: no son pacientes. Si el remito y el Anexo del mismo paciente aparecen juntos, devolvé una sola entrada.
 Respondé SOLO un array JSON, sin texto antes ni después. Cada objeto:
-{"paciente":"APELLIDO, Nombre tal como figura","dni":"solo si figura, si no \\"\\"","beneficiario":"nro de beneficiario/afiliado o \\"\\"","obraSocial":"nombre corto, ej. UNION PERSONAL, IOSFA, PAMI","drogueria":"nombre corto de la droguería emisora, ej. Monumento, Helios, ABC, Peggia","producto":"nombre comercial y presentación","cantidad":número,"remito":"nro de remito o \\"\\"","fecha":"YYYY-MM-DD de emisión o \\"\\"","heladera":true si el producto requiere cadena de frío (insulinas, biológicos, vacunas, etc.), si no false}
+{"paciente":"APELLIDO, Nombre tal como figura","dni":"solo si figura, si no \\"\\"","beneficiario":"nro de beneficiario/afiliado o \\"\\"","receta":"nro de receta, prescripción o receta electrónica del paciente si figura (IOMA MEPPES y PAMI suelen traerlo), si no \\"\\"","obraSocial":"nombre corto, ej. UNION PERSONAL, IOSFA, PAMI","drogueria":"nombre corto de la droguería emisora, ej. Monumento, Helios, ABC, Peggia","producto":"nombre comercial y presentación","cantidad":número,"remito":"nro de remito o \\"\\"","fecha":"YYYY-MM-DD de emisión o \\"\\"","heladera":true si el producto requiere cadena de frío (insulinas, biológicos, vacunas, etc.), si no false}
 Si no encontrás ningún paciente, respondé []."""
 
 
@@ -302,7 +303,7 @@ def parse_helios(text):
         seen.add(comp)
         out.append({"paciente": codigo, "hc": hc, "periodo": f"{periodo[4:]}/{periodo[:4]}",
                     "remito": remito, "comprobante": comp, "fecha": fecha, "drogueria": "Helios",
-                    "dni": "", "beneficiario": "", "obraSocial": "", "producto": "", "cantidad": 1,
+                    "dni": "", "beneficiario": "", "receta": "", "obraSocial": "", "producto": "", "cantidad": 1,
                     "heladera": False})
     return out
 

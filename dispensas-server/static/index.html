@@ -57,6 +57,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue);margin-top:
 .loc.cold{background:var(--redBg);color:var(--red)}
 .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .deliver{background:var(--ok);border-color:var(--ok);color:#fff}
+.rx{font-weight:600;color:var(--ink)}.rx.falta{color:var(--red)}
 .donetag{font-size:13px;color:var(--ok);font-weight:600}
 .empty{padding:28px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:12px}
 details{margin-top:28px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
@@ -91,7 +92,7 @@ textarea{min-height:200px;resize:vertical}
   </section>
 
   <section class="find" aria-label="Buscar">
-    <input type="search" id="q" placeholder="Buscar paciente, código Helios, DNI, producto…" autocomplete="off">
+    <input type="search" id="q" placeholder="Buscar paciente, código Helios, DNI, Nº de receta, producto…" autocomplete="off">
     <div class="filters">
       <div class="seg" role="group" aria-label="Estado">
         <button data-st="pendiente" aria-pressed="true">Pendientes</button>
@@ -156,24 +157,27 @@ function render(){
   const pend=items.filter(i=>i.estado!=='entregado').length;
   $('#count').innerHTML=db?`<b>${pend}</b> por entregar`:'';
   let rows=items.filter(i=>(state==='todos'||(state==='entregado'?i.estado==='entregado':i.estado!=='entregado'))&&(!fl||i.ubicacion===fl)&&(!fd||i.drogueria===fd));
-  if(q){const ws=q.split(' ');rows=rows.filter(i=>{const h=norm([i.paciente,i.dni,i.beneficiario,i.producto,i.obraSocial,i.remito,i.drogueria,i.notas,i.hc,i.comprobante,i.periodo,nacim(i.paciente)].join(' '));return ws.every(w=>h.includes(w))})}
+  if(q){const ws=q.split(' ');rows=rows.filter(i=>{const h=norm([i.paciente,i.dni,i.beneficiario,i.receta,i.producto,i.obraSocial,i.remito,i.drogueria,i.notas,i.hc,i.comprobante,i.periodo,nacim(i.paciente)].join(' '));return ws.every(w=>h.includes(w))})}
   rows.sort((a,b)=>state==='entregado'?String(b.entregadoEn||'').localeCompare(a.entregadoEn||''):norm(a.paciente).localeCompare(norm(b.paciente)));
   const L=$('#list');
   if(!db){L.innerHTML='<div class="empty">Cargando la lista…</div>';return}
   if(!rows.length){L.innerHTML=`<div class="empty">${items.length?'No hay resultados con ese filtro.':'Todavía no hay dispensas cargadas. Sacale una foto al primer remito.'}</div>`;return}
   L.innerHTML=rows.slice(0,300).map(i=>{const done=i.estado==='entregado';return `<article class="it${done?' done':''}" data-id="${esc(i.id)}">
    <div><div class="name">${esc(i.paciente||'(sin nombre)')}</div>
-   <div class="meta">${i.producto?`<span>${esc(i.producto)}${i.cantidad?' ×'+esc(i.cantidad):''}</span>`:''}${i.obraSocial?`<span>${esc(i.obraSocial)}</span>`:''}${i.drogueria?`<span>${esc(i.drogueria)}</span>`:''}${i.fecha?`<span>Llegó ${esc(fmt(i.fecha))}</span>`:''}${i.dni?`<span>DNI ${esc(i.dni)}</span>`:''}${nacim(i.paciente)?`<span>Nac. ${esc(nacim(i.paciente))}</span>`:''}${i.periodo?`<span>Período ${esc(i.periodo)}</span>`:''}${i.hc?`<span>HC ${esc(i.hc)}</span>`:''}${i.notas?`<span>${esc(i.notas)}</span>`:''}</div>
+   <div class="meta">${i.producto?`<span>${esc(i.producto)}${i.cantidad?' ×'+esc(i.cantidad):''}</span>`:''}${i.obraSocial?`<span>${esc(i.obraSocial)}</span>`:''}${i.drogueria?`<span>${esc(i.drogueria)}</span>`:''}${i.fecha?`<span>Llegó ${esc(fmt(i.fecha))}</span>`:''}${i.dni?`<span>DNI ${esc(i.dni)}</span>`:''}${i.receta?`<span class="rx">Receta ${esc(i.receta)}</span>`:(pideReceta(i)?'<span class="rx falta">Falta Nº de receta</span>':'')}${nacim(i.paciente)?`<span>Nac. ${esc(nacim(i.paciente))}</span>`:''}${i.periodo?`<span>Período ${esc(i.periodo)}</span>`:''}${i.hc?`<span>HC ${esc(i.hc)}</span>`:''}${i.notas?`<span>${esc(i.notas)}</span>`:''}</div>
    <span class="loc${isCold(i.ubicacion)?' cold':''}">${esc(i.ubicacion||'Sin ubicación')}</span>${done?` <span class="donetag">Entregado ${esc(fmt(i.entregadoEn))}</span>`:''}</div>
    <div class="acts">${done?`<button class="small" data-a="undo">Volver a pendiente</button>`:`<button class="deliver" data-a="give">Entregar</button>`}<button class="small ghost" data-a="edit">Editar</button></div>
    ${openEdit===i.id?editForm(i):''}</article>`}).join('');
 }
 /* código Helios: sexo + 4 letras + DDMMAAAA */
 function nacim(p){const m=/^[MF][A-ZÑ]{4}(\d\d)(\d\d)(\d{4})$/.exec(String(p||'').trim());return m?`${m[1]}/${m[2]}/${m[3]}`:''}
+/* IOMA y PAMI piden el número de receta para el retiro */
+function pideReceta(i){return i.estado!=='entregado'&&/\b(ioma|pami)\b/i.test(String(i.obraSocial||''))}
 function fmt(d){if(!d)return'';const s=String(d).slice(0,10).split('-');return s.length===3?`${s[2]}/${s[1]}`:d}
 function editForm(i){return `<div class="edit">
   <label>Paciente<input type="text" data-k="paciente" value="${esc(i.paciente)}"></label>
   <label>DNI<input type="text" data-k="dni" value="${esc(i.dni)}"></label>
+  <label>Nº de receta<input type="text" data-k="receta" value="${esc(i.receta)}" inputmode="numeric"></label>
   <label>Producto<input type="text" data-k="producto" value="${esc(i.producto)}"></label>
   <label>Cantidad<input type="number" data-k="cantidad" value="${esc(i.cantidad)}"></label>
   <label>Obra social<input type="text" data-k="obraSocial" value="${esc(i.obraSocial)}"></label>
@@ -211,7 +215,7 @@ async function handle(files){
   if(!found.length){if(!$('#status').classList.contains('err'))setStatus('No encontré pacientes en lo que subiste. Probá con una foto más derecha y con buena luz.',true);return}
   const key=i=>i.comprobante?'c|'+i.comprobante:norm(i.paciente)+'|'+norm(i.remito)+'|'+norm(i.producto);
   const seen=new Set(items.map(key));
-  pending=found.map(r=>{const o={paciente:String(r.paciente||'').trim(),dni:String(r.dni||''),beneficiario:String(r.beneficiario||''),obraSocial:String(r.obraSocial||''),drogueria:String(r.drogueria||''),producto:String(r.producto||''),cantidad:Number(r.cantidad)||1,remito:String(r.remito||''),fecha:/^\d{4}-\d\d-\d\d$/.test(r.fecha)?r.fecha:today(),notas:'',hc:String(r.hc||''),periodo:String(r.periodo||''),comprobante:String(r.comprobante||'')};o.ubicacion=guessLoc(o.drogueria,!!r.heladera);o.dup=seen.has(key(o));o.sel=!o.dup;return o});
+  pending=found.map(r=>{const o={paciente:String(r.paciente||'').trim(),dni:String(r.dni||''),beneficiario:String(r.beneficiario||''),receta:String(r.receta||'').trim(),obraSocial:String(r.obraSocial||''),drogueria:String(r.drogueria||''),producto:String(r.producto||''),cantidad:Number(r.cantidad)||1,remito:String(r.remito||''),fecha:/^\d{4}-\d\d-\d\d$/.test(r.fecha)?r.fecha:today(),notas:'',hc:String(r.hc||''),periodo:String(r.periodo||''),comprobante:String(r.comprobante||'')};o.ubicacion=guessLoc(o.drogueria,!!r.heladera);o.dup=seen.has(key(o));o.sel=!o.dup;return o});
   const nd=pending.filter(o=>o.dup).length;
   setStatus(`Encontré ${pending.length} ${pending.length===1?'dispensa':'dispensas'}${nd?` (${nd} ya estaban cargadas, quedan destildadas)`:''}. Revisá los datos y elegí la ubicación.`);
   renderReview();
@@ -224,6 +228,7 @@ function renderReview(){
     <label>Paciente<input type="text" data-f="paciente" value="${esc(o.paciente)}"></label>
     <label>Producto<input type="text" data-f="producto" value="${esc(o.producto)}"></label>
     <label>Cant.<input type="number" data-f="cantidad" value="${esc(o.cantidad)}"></label>
+    <label>Nº de receta<input type="text" data-f="receta" value="${esc(o.receta)}" inputmode="numeric"></label>
     <label>Obra social<input type="text" data-f="obraSocial" value="${esc(o.obraSocial)}"></label>
     <label>Droguería<input type="text" data-f="drogueria" value="${esc(o.drogueria)}"></label>
     <label>Ubicación<select data-f="ubicacion">${locOpts(o.ubicacion)}</select></label>
